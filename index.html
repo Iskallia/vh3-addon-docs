@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VH3 Addon Doors</title>
+<style>
+body{margin:0;background:#2b2b2b;color:#dcdcdc;font:15px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+a{color:#8ab4f8}
+.band{padding:28px 0}
+.wrap{max-width:960px;margin:0 auto;padding:0 20px}
+h1{font-size:30px;margin:0 0 8px;color:#fff}
+h2{font-size:21px;margin:0 0 4px;color:#fff}
+.lead{margin:0;color:#bdbdbd}
+.top{border-bottom:1px solid #3d3d3d}
+.map{margin-top:20px}
+.map table{width:100%;border-collapse:collapse;font-size:14px}
+.map th{text-align:left;color:#9a9a9a;font-weight:normal;padding:6px 10px 6px 0;border-bottom:1px solid #3d3d3d}
+.map td{padding:7px 10px 7px 0;border-bottom:1px solid #353535;vertical-align:top}
+.map td:first-child a{color:#dcdcdc}
+.tag{display:inline-block;font-size:12px;padding:0 6px;margin-left:4px;background:#000;color:#cfcfcf;border-radius:3px;white-space:nowrap}
+.nav{display:flex;flex-wrap:wrap;gap:4px 14px;max-width:960px;margin:0 auto;padding:12px 20px;font-size:14px}
+section{border-bottom:1px solid #3d3d3d}
+.door>header{margin-bottom:12px}
+.door ul{margin:12px 0 0;padding-left:20px}
+.door li{margin-bottom:5px}
+.where{font-size:13px;color:#9a9a9a;margin:0}
+code{font-family:Menlo,Consolas,monospace;font-size:13px}
+.code{position:relative;background:#1e1e1e;border:1px solid #3d3d3d;border-radius:4px}
+.code+.code{margin-top:10px}
+pre{margin:0;padding:12px 14px;overflow-x:auto;font:13px/1.5 Menlo,Consolas,monospace}
+.copy{position:absolute;top:6px;right:6px;font-size:12px;padding:3px 8px;border:1px solid #4a4a4a;background:#2b2b2b;color:#dcdcdc;border-radius:3px;cursor:pointer}
+.copy:hover{background:#363636}
+</style>
+</head>
+<body>
+<div class="top band"><div class="wrap">
+<h1>VH3 addon doors</h1>
+<p class="lead">4.0.2 Remastered and Update 22.2 (the orginal). same names, same signatures in both. everything on this page is a promise: we keep it working, and if one ever has to go it stays one more release as a deprecated alias first, with a line in the patch notes.</p>
+<div class="map scroll"><table>
+<thead><tr><th>door</th><th>call</th><th>side</th></tr></thead>
+<tbody id="doors"></tbody>
+</table></div>
+</div></div>
+<nav class="nav" id="nav"></nav>
+
+<section class="band" id="edition"><div class="wrap door">
+<header><h2>which edition</h2><p class="where"><code>iskallia.vault.VaultMod</code></p></header>
+<div class="code"><pre><code>if (VaultMod.isRemastered()) {
+    // Remastered 4.x
+} else {
+    // the original, Update 22.x
+}</code></pre></div>
+<ul><li>a method on purpouse. don't copy it into a <code>static final boolean</code> in your mod, javac inlines constants and your jar would answer for the edition you built against</li><li>no more <code>Class.forName("iskallia.vault.aura.ActiveAura")</code> guessing</li></ul>
+</div></section>
+
+<section class="band" id="patches"><div class="wrap door">
+<header><h2>patch a config before it loads</h2><p class="where"><code>iskallia.vault.config.ConfigPatches</code></p></header>
+<div><div class="code"><pre><code>public MyAddon() {
+    ConfigPatches.register("vault_altar.json", json -> {
+        json.getAsJsonObject().addProperty("INFUSION_TIME", 7);
+        return json;
+    });
+
+    ConfigPatches.register(file -> file.startsWith("gen/1.0/loot_tables/"), json -> {
+        JsonObject table = json.getAsJsonObject();
+        // add or change entries
+        return table;
+    });
+}</code></pre></div></div>
+<ul>
+<li>file = path under <code>config/the_vault/</code>, <code>/</code> seperators, with <code>.json</code>. gen files too: <code>gen/1.0/loot_tables/test_table.json</code></li>
+<li>register in your mod constructor. patches run on every load and every reload (<code>/the_vault reloadcfg</code>, <code>reloadcfg gen</code>, client reload), in register order, on the parsed json. nothing gets written to disk, so keep them pure</li>
+<li>a patch can return a new root. returning null throws</li>
+<li>a patch that throws = a broken json file: VH logs it (naming your patch and the file) and that config falls back to defaults. on a gen file that means the whole registry, one bad loot table patch drops every loot table untill the next good load</li>
+<li>a patched file is read from the patched tree, so dublicate keys in it don't throw anymore, the last one wins</li>
+<li>VH still reads with its own Gson call, so mixins that wrap that call run after your patches</li>
+<li>works for every <code>Config</code>, the gen loot tables, loot pools, palettes (after VH's own spawner upgrade), template pools, themes, and the lang tooltip / description files</li>
+<li>gear slots are built from <code>gear_catalogue/affixes.json</code> + <code>gear_catalogue/gear_slots.json</code>, patch those, not the generated per item files</li>
+<li>no patch for a file = VH reads it excactly like before</li>
+</ul>
+</div></section>
+
+<section class="band" id="configload"><div class="wrap door">
+<header><h2>know when configs load</h2><p class="where"><code>CommonEvents.CONFIG_LOAD</code>, <code>iskallia.vault.core.event.common.ConfigLoadEvent</code></p></header>
+<div class="code"><pre><code>CommonEvents.CONFIG_LOAD
+        .at(ConfigLoadEvent.Phase.POST)
+        .of(ConfigLoadEvent.Group.CONFIGS)
+        .register(this, data -> {
+            int infusionTime = ModConfigs.VAULT_ALTAR.INFUSION_TIME;
+        });
+
+CommonEvents.CONFIG_LOAD.register(this, data ->
+        LOGGER.info("{} {} reload={}", data.getGroup(), data.getPhase(), data.isReload()));</code></pre></div>
+<ul>
+<li><code>PRE</code> / <code>POST</code> around <code>ModConfigs.register()</code> (<code>CONFIGS</code>) and <code>ModConfigs.registerGen()</code> (<code>GEN</code>)</li>
+<li><code>isReload()</code> is false for the start up load, true for every reload</li>
+<li>register in your mod constructor, the first load runs in common setup</li>
+<li>VH's own event bus, not Forge's. <code>MinecraftForge.EVENT_BUS</code> only starts after all mods finished loading, so a Forge event posted while configs load at start up would never reach you</li>
+</ul>
+</div></section>
+
+<section class="band" id="tabs"><div class="wrap door">
+<header><h2>player screen tab</h2><p class="where"><code>iskallia.vault.client.gui.screen.player.element.SkillTabContainerElement</code>, client</p></header>
+<div><div class="code"><pre><code>static final ResourceLocation MY_TAB = ResourceLocation.fromNamespaceAndPath("myaddon", "my_tab");
+
+SkillTabContainerElement.registerTab(new SkillTabContainerElement.Tab(
+        MY_TAB,
+        TextureAtlasRegion.of(ModTextureAtlases.SCREEN, ResourceLocation.fromNamespaceAndPath("myaddon", "gui/myaddon/tab_icon")),
+        new TextComponent("My Tab"),
+        () -> Minecraft.getInstance().setScreen(new MyScreen())));</code></pre></div>
+<div class="code"><pre><code>// on your own screen, the bar with your tab selected
+this.addElement(new SkillTabContainerElement&lt;&gt;(
+        Spatials.positionXYZ(AbstractSkillTabElementContainerScreen.SKILL_TABS_X, AbstractSkillTabElementContainerScreen.SKILL_TABS_Y, 1),
+        SkillTabContainerElement.tabIndex(MY_TAB)));</code></pre></div></div>
+<ul>
+<li>VH's own 7 tabs go through the same call (<code>the_vault:statistics</code>, <code>abilities</code>, <code>talents</code>, <code>expertises</code>, <code>researches</code>, <code>prestige_powers</code>, <code>greed</code>). yours comes after them</li>
+<li>the title show when you hover the tab, on the player screens and on the Looks screen</li>
+<li><code>tabs()</code>, <code>tabIndex(id)</code> (-1 when missing), <code>openSkillTab(index)</code></li>
+<li>register from client setup or your client constructor. duplicate id throws</li>
+</ul>
+</div></section>
+
+<section class="band" id="buttons"><div class="wrap door">
+<header><h2>buttons on VH screens</h2><p class="where">plain Forge: <code>ScreenEvent.InitScreenEvent.Post</code>, client</p></header>
+<div class="code"><pre><code>MinecraftForge.EVENT_BUS.addListener((ScreenEvent.InitScreenEvent.Post event) -> {
+    if (event.getScreen() instanceof StatisticsElementContainerScreen) {
+        event.addListener(new Button(4, 4, 20, 20, new TextComponent("MT"), button -> openMyThing()));
+    }
+});</code></pre></div>
+<ul>
+<li>no VH api needed, widgets added this way now draw and click on every VH screen: the element screens (player tabs), the station screens, and the screens that draw themselves (Looks, VH Options, Bounty Board, quests, vault history, vault end, greed tiers, HUD editor)</li>
+<li>VH's own click spots win where they overlapp your widget, put it in a free corner. the HUD editor is the one screen where your widget gets the click first</li>
+<li>an <code>EditBox</code> on a container screen: E still closes the screen while typing (VH only knows its own text inputs there)</li>
+</ul>
+</div></section>
+
+<section class="band" id="atlas"><div class="wrap door">
+<header><h2>your sprites in a VH atlas</h2><p class="where"><code>iskallia.vault.init.ModTextureAtlases</code>, client</p></header>
+<div class="code"><pre><code>public MyAddon() {
+    DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+            ModTextureAtlases.addSprites(
+                    VaultMod.id("textures/atlas/screen.png"),
+                    ResourceLocation.fromNamespaceAndPath("myaddon", "textures/gui/myaddon")));
+}
+
+// later, when drawing
+TextureAtlasRegion icon = TextureAtlasRegion.of(ModTextureAtlases.SCREEN, ResourceLocation.fromNamespaceAndPath("myaddon", "gui/myaddon/tab_icon"));</code></pre></div>
+<ul>
+<li>every png in that folder get stitched, sprite id = <code>myaddon:gui/myaddon/&lt;name&gt;</code></li>
+<li>call it from your mod constructor (client side). anything later throws, <code>FMLClientSetupEvent</code> allready runs inside the first resource reload</li>
+<li>pass the atlas id. don't call <code>ModTextureAtlases.SCREEN.get()</code> in your constructor, the texture manager doesn't excist yet</li>
+<li>unknown atlas id throws and lists the known ones</li>
+<li>atlas ids, all <code>the_vault:textures/atlas/&lt;name&gt;.png</code>: <code>screen</code>, <code>slot</code>, <code>title</code>, <code>scavenger</code>, <code>mob_heads</code>, <code>inventory_hud</code> are free for anything. <code>modifiers</code>, <code>abilities</code>, <code>researches</code>, <code>research_groups</code>, <code>skills</code>, <code>prestige_powers</code>, <code>quests</code>, <code>mob_groups</code>, <code>vault_map</code> check their sprites against a config and log an "unused texture" warning for yours. the original also has <code>archetypes</code></li>
+</ul>
+</div></section>
+
+<section class="band" id="options"><div class="wrap door">
+<header><h2>VH Options entries</h2><p class="where"><code>iskallia.vault.client.gui.screen.options.entry.OptionsCatalogue</code>, client</p></header>
+<div class="code"><pre><code>public static final VaultOption&lt;Boolean&gt; MY_TOGGLE =
+        VaultOptionsRegistry.registerBoolean(ResourceLocation.fromNamespaceAndPath("myaddon", "my_toggle"), false);
+
+OptionsCatalogue.register(entries -> entries.add(
+        OptionBindings.toggle(MY_TOGGLE, OptionsMenuTab.HUD, "My Addon", "My Toggle", "What it does.")));</code></pre></div>
+<ul>
+<li>VH's own sections (gear, combat, effects, vault, hunter, HUD, pickups) register the same way, in that order, yours come after</li>
+<li><code>OptionBindings</code> also has <code>invertedToggle</code>, <code>cycle</code>, <code>floatSlider</code>, <code>intSlider</code> and <code>colour</code></li>
+<li>the value saves with rest of the VH options</li>
+</ul>
+</div></section>
+
+<section class="band" id="hud"><div class="wrap door">
+<header><h2>HUD pieces</h2><p class="where"><code>iskallia.vault.client.hud.VaultHud</code>, client</p></header>
+<div class="code"><pre><code>VaultHud.register(new HudPiece() {
+    public String id() { return "myaddon:my_line"; }
+    public Component title() { return new TextComponent("My Line"); }
+    public HudGroup group() { return HudGroup.ADDONS; }
+    public HudSpot homeSpot() { return HudSpot.at(HudAnchor.LEFT, 4, 0); }
+    public int width() { return 120; }
+    public int height() { return 9; }
+    public String addedBy() { return "My Addon"; }
+    public void render(HudPieceContext context) {
+        Minecraft.getInstance().font.drawShadow(context.poseStack(), "hello", 0, 0, 0xFFAA00);
+    }
+});</code></pre></div>
+<ul>
+<li>your piece gets the HUD editor, show modes, saving and layout codes for free</li>
+<li>old <code>AbstractHudModule</code>s: <code>VaultHud.registerModule(...)</code></li>
+</ul>
+</div></section>
+
+<section class="band" id="loot"><div class="wrap door">
+<header><h2>loot sources</h2><p class="where"><code>iskallia.vault.core.world.loot.LootSources</code></p></header>
+<div class="code"><pre><code>LootSources.registerProvider(sources -> {
+    LootTableKey table = VaultRegistry.LOOT_TABLE.getKey(VaultMod.id("test_table"));
+    if (table == null) {
+        return;
+    }
+    NavigableMap&lt;Integer, List&lt;LootTableKey&gt;&gt; tablesFrom = new TreeMap&lt;&gt;();
+    tablesFrom.put(0, List.of(table));
+    sources.add(new LootSources.Source(ResourceLocation.fromNamespaceAndPath("myaddon", "my_source"), new TextComponent("My Source"),
+            new ItemStack(Items.APPLE), LootSources.Group.OTHER, LootSources.Rolls.PLAIN, LootSources.Scale.NONE, tablesFrom, null));
+});
+
+Set&lt;Item&gt; items = LootSources.source(ResourceLocation.fromNamespaceAndPath("myaddon", "my_source")).map(LootSources::itemsOf).orElse(Set.of());</code></pre></div>
+<ul>
+<li>reads: <code>sources()</code>, <code>source(id)</code>, <code>itemsOf(source)</code>, <code>sourcesOf(item)</code>, <code>itemsWithSources()</code>, <code>availabilityOf(source, item, scale)</code>, <code>expectationAt(source, item, scale, quantity, rarity)</code></li>
+<li>the index rebuilds after every config load, your provider runs again then</li>
+</ul>
+</div></section>
+
+<section class="band" id="dialogs"><div class="wrap door">
+<header><h2>links in ability, talent and research panels</h2><p class="where"><code>...player.legacy.tab.split.spi.DialogContentEvent</code>, Forge bus, client</p></header>
+<div class="code"><pre><code>MinecraftForge.EVENT_BUS.addListener((DialogContentEvent event) -> {
+    if (event.getDialog() instanceof AbilityDialog) {
+        event.addLink(new TextComponent("Show all levels"), () -> showLevels(event.getDetailId()));
+    }
+});</code></pre></div>
+<ul><li><code>setDescription(Component)</code> replaces the text, <code>addLink(label, onClick)</code> adds a clickable line under it</li></ul>
+</div></section>
+
+<section class="band" id="getters"><div class="wrap door">
+<header><h2>read getters</h2><p class="where">on the class that owns the field, read only</p></header>
+<ul id="getters-list"></ul>
+<ul>
+<li>plain getters, they return the field itself. no setters</li>
+<li>4.0.2 also has <code>CardCondition.getFilters()</code> / <code>CardScaler.getFilters()</code> and the getters on their <code>Filter</code>s, <code>GearCardModifier.getValues()</code>, <code>TaskLootCardModifier.Config.getLoot()</code>, <code>EffectCloudAttribute.getEffectCloud()</code>, <code>EffectCloud.getTooltip()</code>, <code>VaultGearModifierHelper.filterImprovableModifiers</code></li>
+</ul>
+</div></section>
+
+<section class="band" id="types"><div class="wrap door">
+<header><h2>nested types</h2><p class="where">all of VH</p></header>
+<div class="code"><pre><code>@Inject(method = "renderBatch", at = @At("HEAD"), remap = false)
+private static void myaddon$beforeBatch(HealthbarRenderer.RenderBatch batch, PoseStack poseStack, float partialTicks, CallbackInfo callback) {
+}</code></pre></div>
+<ul>
+<li>every private nested type that shows up in a method signature is public now, so your mixin handlers, accessors and invokers can name it. no more <code>@Coerce Object</code></li>
+<li>types only. fields and methods inside them keep their access (an implicit constructor follows its type)</li>
+<li>these are internals, not doors. they still move between releases, the patch notes lists what moved</li>
+</ul>
+</div></section>
+
+<script>
+{
+const doors=[
+["edition","which edition","VaultMod.isRemastered()","both"],
+["patches","patch a config","ConfigPatches.register(file, patch)","both"],
+["configload","config load event","CommonEvents.CONFIG_LOAD","both"],
+["tabs","player screen tab","SkillTabContainerElement.registerTab(tab)","client"],
+["buttons","buttons on VH screens","ScreenEvent.InitScreenEvent.Post","client"],
+["atlas","sprites in a VH atlas","ModTextureAtlases.addSprites(atlas, folder)","client"],
+["options","VH Options entries","OptionsCatalogue.register(section)","client"],
+["hud","HUD pieces","VaultHud.register(piece)","client"],
+["loot","loot sources","LootSources.registerProvider(provider)","both"],
+["dialogs","panel links","DialogContentEvent","client"],
+["getters","read getters","cards, card configs, gear tiers","both"],
+["types","nested types","private ones in signatures are public","both"]];
+const isNew=new Set(["edition","patches","configload","tabs","buttons","atlas","options","getters","types"]);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+document.getElementById("doors").innerHTML=doors.map(([id,name,call,side])=>`<tr><td><a href="#${id}">${esc(name)}</a> ${isNew.has(id)?'<span class="tag">new 4.0.2/22.2</span>':''}</td><td><code>${esc(call)}</code></td><td>${esc(side)}</td></tr>`).join("");
+document.getElementById("nav").innerHTML=doors.map(([id,name])=>`<a href="#${id}">${esc(name)}</a>`).join("");
+const getters=[
+["BoosterPackConfig.BoosterPackEntry","getName, getColor, getTier, getRoll, getModel"],
+["BoosterPackConfig.CardConfig","getColors, getGroups, getProbability, getCondition, getScaler"],
+["CardConditionsConfig, CardScalersConfig, CardTasksConfig","getValues, getPools"],
+["CardCondition.Config, CardScaler.Config","getTiers"],
+["CardCondition.Filter.Config","getNeighborFilter, getTierFilter, getColorFilter, getGroupFilter, getMinCount, getMaxCount"],
+["CardScaler.Filter.Config","getNeighborFilter, getTierFilter, getColorFilter, getGroupFilter"],
+["GreedCardModifier.Config","getMultiplierPool, getTargetGroupFilter (getTargetColorFilter, getTargetNeighborTypes were there)"],
+["TaskLootCardModifier.Config","getTask, getCount, getHighlightColor, getTooltip (getLoot was there)"],
+["VaultGearTierConfig","getModifierGroup(), the whole map"],
+["EffectGearAttribute.Config","getAmplifier"],
+["UniqueGearConfig","getPools, getRegistry (were there, read only views)"],
+["DoubleAttributeGenerator.Range, FloatAttributeGenerator.Range","getMin, getMax (were there)"],
+["DeckModifiersConfig","getValues was there, getPools is new"]];
+document.getElementById("getters-list").innerHTML=getters.map(([cls,list])=>`<li><code>${esc(cls)}</code>: ${esc(list)}</li>`).join("");
+for(const box of document.querySelectorAll(".code")){
+const button=document.createElement("button");
+button.className="copy";button.type="button";button.textContent="Copy";
+button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(box.querySelector("code").textContent);button.textContent="Copied"}catch(error){button.textContent="Select and copy"}setTimeout(()=>{button.textContent="Copy"},1600)});
+box.appendChild(button);
+}
+}
+</script>
+</body>
+</html>
